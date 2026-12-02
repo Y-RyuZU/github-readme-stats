@@ -99,12 +99,4 @@ export default {
       hourCommits: [255, 226, 229, 185, 185, 306, 371, 353, 268, 321, 283, 276],
     },
   },
-  languages: [
-    ["Kotlin", 43.52],
-    ["TypeScript", 20.39],
-    ["HTML", 8.26],
-    ["Vue", 6.86],
-    ["Rust", 5.36],
-    ["Python", 3.78],
-  ],
 };

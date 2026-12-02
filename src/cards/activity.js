@@ -1,231 +1,199 @@
+import Card from "../common/Card.js";
+import { getCardColors } from "../common/color.js";
+import themes from "../../themes/index.js";
 import data from "./activity-data.js";
 
 const DAY = 86400000;
-const WIDTH = 600;
-const LEFT = 66;
-const PLOT = 512;
-const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
-const HOURS = Array.from({ length: 12 }, (_, i) =>
-  String(i * 2).padStart(2, "0"),
-);
-const PERIODS = { 12: "12か月", 3: "3か月", 1: "1か月" };
-const UNITS = { week: "週別", day: "日別", month: "月別" };
-const MEASURES = { Days: "コミットした日数", Commits: "コミット件数" };
-const format = new Intl.NumberFormat("ja-JP");
+const WIDTH = 450;
+const HEIGHT = 198;
+const LEFT = 57;
+const RIGHT = 425;
+const TOP = 23;
+const BOTTOM = 107;
+const PERIODS = { 12: "12 months", 3: "3 months", 1: "1 month" };
+const UNITS = { week: "Week", day: "Day", month: "Month" };
+const MEASURES = { Days: "Active days", Commits: "Commits" };
+const TITLES = {
+  timeline: "Contribution Activity",
+  weekday: "Commit Activity by Weekday",
+  hour: "Commit Activity by Hour (JST)",
+};
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const TIME_LABELS = [
+  "00:00",
+  "",
+  "04:00",
+  "",
+  "08:00",
+  "",
+  "12:00",
+  "",
+  "16:00",
+  "",
+  "20:00",
+  "",
+];
+const format = new Intl.NumberFormat("en-US");
 const sum = (numbers) => numbers.reduce((total, value) => total + value, 0);
-const label = (date) => date.slice(5).replace("-", "/");
 const choice = (options, value, fallback) =>
   typeof value === "string" && Object.hasOwn(options, value) ? value : fallback;
-
-const colors = `
-  :root { color-scheme: light dark }
-  svg { --bg:#ffffff; --ink:#1f2328; --muted:#57606a; --rule:#d8dee4; --blue:#0969da }
-  @media (prefers-color-scheme:dark) {
-    svg { --bg:#0d1117; --ink:#e6edf3; --muted:#9da7b3; --rule:#30363d; --blue:#58a6ff }
-  }
-  svg.light { --bg:#ffffff; --ink:#1f2328; --muted:#57606a; --rule:#d8dee4; --blue:#0969da }
-  svg.dark { --bg:#0d1117; --ink:#e6edf3; --muted:#9da7b3; --rule:#30363d; --blue:#58a6ff }
-  text { fill:var(--ink); font:16px system-ui,sans-serif }
-  .heading { font-size:24px; font-weight:650 }
-  .metric { font-size:22px; font-weight:650 }
-  .secondary { fill:var(--muted); font-size:14px }
-  .grid { stroke:var(--rule); stroke-width:1 }
-  .bar { fill:var(--blue) }
-  .track { fill:var(--rule) }
-`;
-
-const line = (x, y, value, css = "", anchor = "start") =>
-  `<text x="${x}" y="${y}" class="${css}" text-anchor="${anchor}">${value}</text>`;
-
-const panel = (height, title, caption, content) => ({
-  height,
-  title,
-  content: `<rect x=".5" y=".5" width="${WIDTH - 1}" height="${height - 1}" rx="12" fill="var(--bg)" stroke="var(--rule)"/>
-${line(22, 38, title, "heading")}${line(22, 63, caption, "secondary")}${content}`,
-});
+const axisText = (x, y, value, anchor = "start") =>
+  `<text class="chart-label" x="${x}" y="${y}" text-anchor="${anchor}">${value}</text>`;
 
 /**
- * Render the axes and bars for a single chart.
- * @param {number[]} values Bar heights in the source unit.
- * @param {string[]} labels Horizontal tick labels.
- * @param {number} top Vertical plot origin.
- * @param {number} height Vertical plot span.
- * @param {number[]} durations Days in each calendar bucket.
- * @param {string[]} details Labels shown on hover.
- * @returns {string} SVG markup for the plot.
+ * Render bars with a zero baseline and an explicitly labeled quantity axis.
+ * @param {object} args Series and axis data.
+ * @param {number[]} args.values Measured quantities.
+ * @param {string[]} args.labels Horizontal ticks.
+ * @param {string} args.quantity Vertical axis unit.
+ * @param {number[]} [args.durations] Span of each calendar bucket.
+ * @param {string[]} [args.details] Individual bar labels.
+ * @returns {string} SVG plot markup.
  */
-function bars(values, labels, top, height, durations = [], details = []) {
-  const maximum = Math.max(1, ...values);
-  const magnitude = 10 ** Math.floor(Math.log10(maximum / 3));
-  const step = Math.ceil(maximum / 3 / magnitude) * magnitude;
-  const ceiling = step * 3;
-  const totalDuration = durations.length ? sum(durations) : values.length;
+function bars({ values, labels, quantity, durations = [], details = [] }) {
+  const peak = Math.max(3, ...values);
+  const magnitude = 10 ** Math.floor(Math.log10(peak / 3));
+  const step = Math.ceil(peak / 3 / magnitude) * magnitude;
+  const span = durations.length ? sum(durations) : values.length;
   const grid = [0, 1, 2, 3].map((i) => {
-    const y = top + height * (1 - i / 3);
-    return `<path class="grid" d="M${LEFT} ${y}h${PLOT}"/>${line(59, y + 4, format.format(i * step), "secondary", "end")}`;
+    const y = BOTTOM - ((BOTTOM - TOP) * i) / 3;
+    return (
+      `<path class="chart-grid" d="M${LEFT} ${y}H${RIGHT}"/>` +
+      axisText(LEFT - 6, y + 4, format.format(step * i), "end")
+    );
   });
   let x = LEFT;
   const marks = values.map((value, i) => {
-    const slot = (PLOT * (durations[i] ?? 1)) / totalDuration;
-    const barWidth = Math.max(0.8, slot * (durations.length ? 0.82 : 0.65));
-    const barHeight = (height * value) / ceiling;
-    const center = x + slot / 2;
-    x += slot;
-    const mark = `<rect class="bar" x="${center - barWidth / 2}" y="${top + height - barHeight}" width="${barWidth}" height="${barHeight}">
-      <title>${details[i] ?? labels[i]} · ${format.format(value)}</title></rect>`;
+    const width = ((RIGHT - LEFT) * (durations[i] ?? 1)) / span;
+    const center = x + width / 2;
+    x += width;
+    const height = ((BOTTOM - TOP) * value) / (step * 3);
+    const barWidth = width * (durations.length ? 0.82 : 0.63);
+    const mark = `<rect class="chart-bar" x="${center - barWidth / 2}" y="${BOTTOM - height}" width="${barWidth}" height="${height}">
+      <title>${details[i] ?? labels[i]}: ${format.format(value)}</title></rect>`;
     if (!labels[i]) {
       return mark;
     }
-    let tickX = center;
-    let anchor = "middle";
     if (durations.length > 1 && i === 0) {
-      tickX = LEFT;
-      anchor = "start";
+      return mark + axisText(LEFT, 126, labels[i]);
     }
     if (durations.length > 1 && i === values.length - 1) {
-      tickX = LEFT + PLOT;
-      anchor = "end";
+      return mark + axisText(RIGHT, 126, labels[i], "end");
     }
-    return (
-      mark + line(tickX, top + height + 23, labels[i], "secondary", anchor)
-    );
+    return mark + axisText(center, 126, labels[i], "middle");
   });
-  return [...grid, ...marks].join("");
+  return axisText(25, 9, quantity) + [...grid, ...marks].join("");
 }
 
 /**
- * Build the contribution chart and period summary.
- * @param {object[]} days Selected calendar days.
+ * Group contribution counts into calendar buckets.
+ * @param {string} start First displayed date.
  * @param {string} unit Calendar grouping.
- * @returns {object} Timeline panel.
+ * @returns {object} Timeline axis and bar data.
  */
-function timeline(days, unit) {
+function timeline(start, unit) {
   const groups = [];
-  for (const day of days) {
+  const origin = Date.parse(data.start);
+  for (const [i, count] of data.contributions.entries()) {
+    const instant = new Date(origin + i * DAY);
+    const date = instant.toISOString().slice(0, 10);
+    if (date < start) {
+      continue;
+    }
     const previous = groups.at(-1);
     if (
       !previous ||
       unit === "day" ||
-      (unit === "week" && day.weekday === 1) ||
-      (unit === "month" && day.date.slice(0, 7) !== previous.first.slice(0, 7))
+      (unit === "week" && instant.getUTCDay() === 1) ||
+      (unit === "month" && date.slice(0, 7) !== previous.first.slice(0, 7))
     ) {
-      groups.push({ first: day.date, last: day.date, total: 0, length: 0 });
+      groups.push({ first: date, last: date, count: 0, days: 0 });
     }
     const group = groups.at(-1);
-    group.last = day.date;
-    group.length += 1;
-    group.total += day.count;
+    group.last = date;
+    group.count += count;
+    group.days++;
   }
-  const counts = days.map((day) => day.count).sort((a, b) => a - b);
-  const median =
-    (counts[Math.floor((counts.length - 1) / 2)] +
-      counts[Math.floor(counts.length / 2)]) /
-    2;
-  const metrics = [
-    ["合計", format.format(sum(counts)) + "件"],
-    ["活動日数", counts.filter(Boolean).length + " / " + counts.length + "日"],
-    ["日別中央値", format.format(median) + "件"],
-    ["1日の最大", format.format(counts.at(-1)) + "件"],
-  ]
-    .map(
-      ([name, value], i) =>
-        line(22 + i * 143, 96, name, "secondary") +
-        line(22 + i * 143, 122, value, "metric"),
-    )
-    .join("");
   const last = groups.length - 1;
-  const tickIndices = new Set([
+  const ticks = new Set([
     0,
     Math.floor(last / 3),
     Math.floor((last * 2) / 3),
     last,
   ]);
-  const labels = groups.map((group, i) =>
-    tickIndices.has(i) ? label(i === last ? group.last : group.first) : "",
-  );
-  const details = groups.map(({ first, last }) =>
-    first === last ? first : first + " ～ " + last,
-  );
-  return panel(
-    328,
-    "活動の推移",
-    days[0].date + " ～ " + days.at(-1).date + " · " + UNITS[unit],
-    metrics +
-      line(22, 151, "件数", "secondary") +
-      bars(
-        groups.map((group) => group.total),
-        labels,
-        161,
-        132,
-        groups.map((group) => group.length),
-        details,
-      ),
-  );
+  return {
+    values: groups.map((group) => group.count),
+    labels: groups.map((group, i) =>
+      ticks.has(i)
+        ? (i === last ? group.last : group.first).slice(5).replace("-", "/")
+        : "",
+    ),
+    durations: groups.map((group) => group.days),
+    details: groups.map(({ first, last }) =>
+      first === last ? first : first + " to " + last,
+    ),
+    quantity: "Contributions",
+  };
 }
 
 /**
- * Build separate weekday and time-of-day charts.
- * @param {string} firstMonth First month to include.
+ * Render one activity card using the same chrome as the stats and languages cards.
+ * @param {string} chart Chart key.
+ * @param {string} theme Existing card theme.
+ * @param {string} start First displayed date.
+ * @param {string} unit Calendar grouping.
  * @param {string} measure Commit days or commit counts.
- * @returns {object} Rhythm panel.
+ * @returns {string} SVG activity card.
  */
-function rhythm(firstMonth, measure) {
+function activityCard(chart, theme, start, unit, measure) {
+  const title = TITLES[chart];
+  const colors = getCardColors({ theme });
+  const card = new Card({
+    width: WIDTH,
+    height: HEIGHT,
+    colors,
+    defaultTitle: title,
+  });
+  card.disableAnimations();
+  card.setCSS(`
+    .chart-label { font: 400 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${colors.textColor}; }
+    .chart-bar { fill: ${colors.iconColor}; }
+    .chart-grid { stroke: ${colors.textColor}; stroke-opacity: 0.25; }
+  `);
+
+  const dates = " from " + start + " to " + data.end;
+  if (chart === "timeline") {
+    card.setAccessibilityLabel({
+      title,
+      desc: "Contribution counts by " + UNITS[unit].toLowerCase() + dates,
+    });
+    return card.render(bars(timeline(start, unit)));
+  }
+
   const months = Object.entries(data.rhythm)
-    .filter(([month]) => month >= firstMonth)
-    .map(([, value]) => value);
-  const weekdays = WEEKDAYS.map((_, i) =>
-    sum(months.map((month) => month["weekday" + measure][i])),
-  );
-  const hours = HOURS.map((_, i) =>
-    sum(months.map((month) => month["hour" + measure][i])),
-  );
-  return panel(
-    412,
-    "曜日と時間帯",
-    "開発リポジトリ1件 · 本人名義、マージを除く · JST",
-    line(22, 92, "曜日 · " + MEASURES[measure]) +
-      bars(weekdays, WEEKDAYS, 110, 95) +
-      line(22, 266, "開始時刻（JST、2時間ごと） · " + MEASURES[measure]) +
-      bars(
-        hours,
-        HOURS.map((hour) => hour + "時"),
-        285,
-        95,
-      ),
+    .filter(([month]) => month >= start.slice(0, 7))
+    .map(([, counts]) => counts);
+  const isWeekday = chart === "weekday";
+  const key = chart + measure;
+  const labels = isWeekday ? WEEKDAYS : TIME_LABELS;
+  card.setAccessibilityLabel({
+    title,
+    desc: MEASURES[measure] + " from one development repository" + dates,
+  });
+  return card.render(
+    bars({
+      labels,
+      values: labels.map((_, i) => sum(months.map((month) => month[key][i]))),
+      details: isWeekday
+        ? WEEKDAYS
+        : labels.map((_, i) => String(i * 2).padStart(2, "0") + ":00 JST"),
+      quantity: MEASURES[measure],
+    }),
   );
 }
-
-/**
- * Build the top-languages chart.
- * @returns {object} Language panel.
- */
-function languages() {
-  const items = data.languages
-    .map(([name, value], i) => {
-      const y = 94 + i * 32;
-      return (
-        line(22, y, name) +
-        line(578, y, value + "%", "", "end") +
-        `<rect class="track" x="22" y="${y + 8}" width="556" height="4"/>
-<rect class="bar" x="22" y="${y + 8}" width="${(556 * value) / 100}" height="4"/>`
-      );
-    })
-    .join("");
-  return panel(
-    280,
-    "言語構成",
-    "個人＋AstarWorks · リポジトリ全体 · 上位6言語",
-    items,
-  );
-}
-
-const svg = (height, title, contents, theme = "") =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${height}" width="${WIDTH}" role="img" aria-label="${title}" class="${theme}">
-<title>${title}</title><style>${colors}</style>${contents}</svg>`;
 
 const select = (name, title, options, selected) =>
-  `<label>${title}<select name="${name}">${Object.entries(options)
-    .reverse()
+  `<label>${title} <select name="${name}">${Object.entries(options)
     .map(
       ([value, text]) =>
         `<option value="${value}"${value === selected ? " selected" : ""}>${text}</option>`,
@@ -233,7 +201,7 @@ const select = (name, title, options, selected) =>
     .join("")}</select></label>`;
 
 /**
- * Render the README card or the activity page with period controls.
+ * Serve the activity cards and keep the existing standalone route available.
  * @param {object} query URL query parameters.
  * @returns {object} Response media type and body.
  */
@@ -241,67 +209,35 @@ export function renderActivity(query = {}) {
   const period = choice(PERIODS, query.period, "12");
   const unit = choice(UNITS, query.unit, "week");
   const measure = choice(MEASURES, query.measure, "Days");
-  const latest = new Date(data.end + "T00:00:00Z");
-  latest.setUTCDate(1);
-  latest.setUTCMonth(latest.getUTCMonth() - Number(period) + 1);
-  const start = latest.toISOString().slice(0, 10);
-  const days = data.contributions
-    .map((count, i) => {
-      const date = new Date(Date.parse(data.start) + i * DAY);
-      return {
-        date: date.toISOString().slice(0, 10),
-        count,
-        weekday: date.getUTCDay(),
-      };
-    })
-    .filter((day) => day.date >= start);
-  const panels = [
-    timeline(days, unit),
-    rhythm(start.slice(0, 7), measure),
-    languages(),
-  ];
-  if (query.format === "svg") {
-    let y = 0;
-    const contents = panels
-      .map((part) => {
-        const group = `<g transform="translate(0,${y})">${part.content}</g>`;
-        y += part.height + 12;
-        return group;
-      })
-      .join("");
-    const theme = choice({ light: true, dark: true }, query.theme, "");
+  const theme = choice(themes, query.theme, "dark");
+  const chart = choice(TITLES, query.chart, "timeline");
+  const first = new Date(data.end + "T00:00:00Z");
+  first.setUTCDate(1);
+  first.setUTCMonth(first.getUTCMonth() - Number(period) + 1);
+  const start = first.toISOString().slice(0, 10);
+  if (query.format === "svg" || query.chart !== undefined) {
     return {
       type: "image/svg+xml",
-      content: svg(y - 12, "Y-RyuZU · GitHubプロフィール活動", contents, theme),
+      content: activityCard(chart, theme, start, unit, measure),
     };
   }
+  const images = Object.entries(TITLES)
+    .map(
+      ([key, title]) =>
+        `<img alt="${title}" src="?format=svg&amp;chart=${key}&amp;period=${period}&amp;unit=${unit}&amp;measure=${measure}&amp;theme=${theme}">`,
+    )
+    .join("");
   return {
     type: "text/html",
     content: `<!doctype html>
-<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GitHub プロフィール · Y-RyuZU</title>
-<style>
-  :root { color-scheme: light dark }
-  body { font: 16px system-ui,sans-serif; max-width: 600px; margin: 28px auto; padding: 0 12px; }
-  h1 { font-size: 25px; margin: 0; }
-  p { margin: 8px 0 18px; }
-  form { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin: 20px 0; }
-  label { display:grid; gap:4px; font-size:14px; }
-  select, button { font:inherit; padding:6px; }
-  svg { display:block; width:100%; height:auto; margin-bottom:12px; }
-</style>
-<main>
-<h1>GitHub プロフィール · Y-RyuZU</h1>
-<p>${start} ～ ${data.end}</p>
-<form action="/api/activity">
-${select("period", "期間", PERIODS, period)}
-${select("unit", "推移の集計単位", UNITS, unit)}
-${select("measure", "曜日・時間帯の指標", MEASURES, measure)}
-<button>表示</button>
-</form>
-${panels.map(({ height, title, content }) => svg(height, title, content)).join("")}
-<p>曜日と時間帯は、同じ日に複数の時間帯でコミットすると、各時間帯に1日ずつ計上します。</p>
-</main>
-</html>`,
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contribution Activity</title>
+<style>:root{color-scheme:dark}body{font:14px 'Segoe UI',Ubuntu,sans-serif;max-width:450px;margin:24px auto;padding:0 12px}form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}img{display:block;max-width:100%;height:auto;margin-bottom:8px}</style>
+<main><form action="/api/activity">
+${select("period", "Period", PERIODS, period)}
+${select("unit", "Group by", UNITS, unit)}
+${select("measure", "Commit activity", MEASURES, measure)}
+<input type="hidden" name="theme" value="${theme}"><button>Apply</button>
+</form>${images}</main></html>`,
   };
 }
