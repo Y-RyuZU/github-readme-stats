@@ -103,8 +103,9 @@ const disableCaching = (res) => {
  *
  * @param {any} res The response object.
  * @param {number} cacheSeconds The cache seconds to set in the headers.
+ * @param {number} [staleIfError] Seconds a stale response can be served after an upstream error.
  */
-const setCacheHeaders = (res, cacheSeconds) => {
+const setCacheHeaders = (res, cacheSeconds, staleIfError = 0) => {
   if (cacheSeconds < 1 || process.env.NODE_ENV === "development") {
     disableCaching(res);
     return;
@@ -114,7 +115,8 @@ const setCacheHeaders = (res, cacheSeconds) => {
     "Cache-Control",
     `max-age=${cacheSeconds}, ` +
       `s-maxage=${cacheSeconds}, ` +
-      `stale-while-revalidate=${DURATIONS.ONE_DAY}`,
+      `stale-while-revalidate=${DURATIONS.ONE_DAY}` +
+      (staleIfError > 0 ? `, stale-if-error=${staleIfError}` : ""),
   );
 };
 

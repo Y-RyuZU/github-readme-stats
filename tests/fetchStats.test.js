@@ -271,7 +271,7 @@ describe("Test fetchStats", () => {
     mock.onPost("https://api.github.com/graphql").reply(504, {});
 
     await expect(fetchStats("anuraghazra")).rejects.toThrow(
-      "Could not fetch stats from the GitHub GraphQL API.",
+      "GitHub API is temporarily unavailable.",
     );
   });
 

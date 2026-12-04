@@ -1,14 +1,17 @@
 // @ts-check
 
+import axios from "axios";
 import { renderStatsCard } from "../src/cards/stats.js";
 import { guardAccess } from "../src/common/access.js";
 import {
   CACHE_TTL,
+  DURATIONS,
   resolveCacheSeconds,
   setCacheHeaders,
   setErrorCacheHeaders,
 } from "../src/common/cache.js";
 import {
+  CustomError,
   MissingParamError,
   retrieveSecondaryMessage,
 } from "../src/common/error.js";
@@ -102,7 +105,7 @@ export default async (req, res) => {
       max: CACHE_TTL.STATS_CARD.MAX,
     });
 
-    setCacheHeaders(res, cacheSeconds);
+    setCacheHeaders(res, cacheSeconds, DURATIONS.TWO_DAY);
 
     return res.send(
       renderStatsCard(stats, {
@@ -134,7 +137,18 @@ export default async (req, res) => {
       }),
     );
   } catch (err) {
-    setErrorCacheHeaders(res);
+    if (
+      (err instanceof CustomError &&
+        [CustomError.UPSTREAM_UNAVAILABLE, CustomError.MAX_RETRY].includes(
+          err.type,
+        )) ||
+      (axios.isAxiosError(err) && !err.response)
+    ) {
+      res.statusCode = 502;
+      setCacheHeaders(res, 0);
+    } else {
+      setErrorCacheHeaders(res);
+    }
     if (err instanceof Error) {
       return res.send(
         renderError({

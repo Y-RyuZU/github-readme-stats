@@ -204,6 +204,19 @@ const fetchTotalCommits = (variables, token) => {
 };
 
 /**
+ * Identify temporary responses so the card CDN can keep the last success.
+ * @param {number} status GitHub HTTP status.
+ */
+function checkUpstreamStatus(status) {
+  if (status >= 500 || status === 429) {
+    throw new CustomError(
+      "GitHub API is temporarily unavailable.",
+      CustomError.UPSTREAM_UNAVAILABLE,
+    );
+  }
+}
+
+/**
  * Fetch all the commits for all the repositories of a given username.
  *
  * @param {string} username GitHub username.
@@ -213,13 +226,8 @@ const fetchTotalCommits = (variables, token) => {
  * #92#issuecomment-661026467 and #211 for more information.
  */
 const totalCommitsFetcher = async (username) => {
-  let res;
-  try {
-    res = await retryer(fetchTotalCommits, { login: username });
-  } catch (err) {
-    logger.log(err);
-    throw new Error(err);
-  }
+  const res = await retryer(fetchTotalCommits, { login: username });
+  checkUpstreamStatus(res.status);
 
   const totalCount = res.data.total_count;
   if (!totalCount || isNaN(totalCount)) {
@@ -237,6 +245,7 @@ const totalCommitsFetcher = async (username) => {
  * @returns {object} Requested user fields.
  */
 function readUser(res) {
+  checkUpstreamStatus(res.status);
   const error = res.data?.errors?.[0];
   if (error) {
     logger.error(res.data.errors);

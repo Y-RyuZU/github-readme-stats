@@ -16,6 +16,7 @@ const SECONDARY_ERROR_MESSAGES = {
   USER_NOT_FOUND: "Make sure the provided username is not an organization",
   GRAPHQL_ERROR: TRY_AGAIN_LATER,
   GITHUB_REST_API_ERROR: TRY_AGAIN_LATER,
+  UPSTREAM_UNAVAILABLE: TRY_AGAIN_LATER,
   WAKATIME_USER_NOT_FOUND: "Make sure you have a public WakaTime profile",
 };
 
@@ -40,6 +41,7 @@ class CustomError extends Error {
   static USER_NOT_FOUND = "USER_NOT_FOUND";
   static GRAPHQL_ERROR = "GRAPHQL_ERROR";
   static GITHUB_REST_API_ERROR = "GITHUB_REST_API_ERROR";
+  static UPSTREAM_UNAVAILABLE = "UPSTREAM_UNAVAILABLE";
   static WAKATIME_ERROR = "WAKATIME_ERROR";
 }
 

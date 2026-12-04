@@ -91,7 +91,7 @@ const error = {
 const mock = new MockAdapter(axios);
 
 // @ts-ignore
-const faker = (query, data) => {
+const faker = (query, data, upstreamStatus = 200) => {
   const req = {
     query: {
       username: "anuraghazra",
@@ -99,10 +99,11 @@ const faker = (query, data) => {
     },
   };
   const res = {
+    statusCode: 200,
     setHeader: jest.fn(),
     send: jest.fn(),
   };
-  mock.onPost("https://api.github.com/graphql").replyOnce(200, data);
+  mock.onPost("https://api.github.com/graphql").replyOnce(upstreamStatus, data);
 
   return { req, res };
 };
@@ -202,7 +203,8 @@ describe("Test /api/", () => {
         "Cache-Control",
         `max-age=${CACHE_TTL.STATS_CARD.DEFAULT}, ` +
           `s-maxage=${CACHE_TTL.STATS_CARD.DEFAULT}, ` +
-          `stale-while-revalidate=${DURATIONS.ONE_DAY}`,
+          `stale-while-revalidate=${DURATIONS.ONE_DAY}, ` +
+          `stale-if-error=${DURATIONS.TWO_DAY}`,
       ],
     ]);
   });
@@ -218,7 +220,8 @@ describe("Test /api/", () => {
         "Cache-Control",
         `max-age=${cache_seconds}, ` +
           `s-maxage=${cache_seconds}, ` +
-          `stale-while-revalidate=${DURATIONS.ONE_DAY}`,
+          `stale-while-revalidate=${DURATIONS.ONE_DAY}, ` +
+          `stale-if-error=${DURATIONS.TWO_DAY}`,
       ],
     ]);
   });
@@ -238,6 +241,17 @@ describe("Test /api/", () => {
     ]);
   });
 
+  it("should return an uncacheable gateway error for a GitHub timeout", async () => {
+    const { req, res } = faker({}, {}, 504);
+    await api(req, res);
+
+    expect(res.statusCode).toBe(502);
+    expect(res.setHeader).toHaveBeenCalledWith(
+      "Cache-Control",
+      expect.stringContaining("no-store"),
+    );
+  });
+
   it("should properly set cache using CACHE_SECONDS env variable", async () => {
     const cacheSeconds = "10000";
     process.env.CACHE_SECONDS = cacheSeconds;
@@ -251,7 +265,8 @@ describe("Test /api/", () => {
         "Cache-Control",
         `max-age=${cacheSeconds}, ` +
           `s-maxage=${cacheSeconds}, ` +
-          `stale-while-revalidate=${DURATIONS.ONE_DAY}`,
+          `stale-while-revalidate=${DURATIONS.ONE_DAY}, ` +
+          `stale-if-error=${DURATIONS.TWO_DAY}`,
       ],
     ]);
   });
@@ -284,7 +299,8 @@ describe("Test /api/", () => {
           "Cache-Control",
           `max-age=${CACHE_TTL.STATS_CARD.MAX}, ` +
             `s-maxage=${CACHE_TTL.STATS_CARD.MAX}, ` +
-            `stale-while-revalidate=${DURATIONS.ONE_DAY}`,
+            `stale-while-revalidate=${DURATIONS.ONE_DAY}, ` +
+            `stale-if-error=${DURATIONS.TWO_DAY}`,
         ],
       ]);
     }
@@ -300,7 +316,8 @@ describe("Test /api/", () => {
           "Cache-Control",
           `max-age=${CACHE_TTL.STATS_CARD.MIN}, ` +
             `s-maxage=${CACHE_TTL.STATS_CARD.MIN}, ` +
-            `stale-while-revalidate=${DURATIONS.ONE_DAY}`,
+            `stale-while-revalidate=${DURATIONS.ONE_DAY}, ` +
+            `stale-if-error=${DURATIONS.TWO_DAY}`,
         ],
       ]);
     }
@@ -315,7 +332,8 @@ describe("Test /api/", () => {
           "Cache-Control",
           `max-age=${CACHE_TTL.STATS_CARD.MIN}, ` +
             `s-maxage=${CACHE_TTL.STATS_CARD.MIN}, ` +
-            `stale-while-revalidate=${DURATIONS.ONE_DAY}`,
+            `stale-while-revalidate=${DURATIONS.ONE_DAY}, ` +
+            `stale-if-error=${DURATIONS.TWO_DAY}`,
         ],
       ]);
     }
