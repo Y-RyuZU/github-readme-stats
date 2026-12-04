@@ -39,11 +39,11 @@ const GRAPHQL_REPOS_QUERY = `
 `;
 
 const GRAPHQL_STATS_QUERY = `
-  query userInfo($login: String!, $after: String, $includeMergedPullRequests: Boolean!, $includeDiscussions: Boolean!, $includeDiscussionsAnswers: Boolean!, $startTime: DateTime = null) {
+  query userInfo($login: String!, $after: String, $includeCommitContributions: Boolean!, $includeMergedPullRequests: Boolean!, $includeDiscussions: Boolean!, $includeDiscussionsAnswers: Boolean!, $startTime: DateTime = null) {
     user(login: $login) {
       name
       login
-      commits: contributionsCollection (from: $startTime) {
+      commits: contributionsCollection (from: $startTime) @include(if: $includeCommitContributions) {
         totalCommitContributions,
       }
       reviews: contributionsCollection {
@@ -103,6 +103,7 @@ const fetcher = (variables, token) => {
  *
  * @param {object} variables Fetcher variables.
  * @param {string} variables.username GitHub username.
+ * @param {boolean} variables.includeCommitContributions Include the calendar commit count.
  * @param {boolean} variables.includeMergedPullRequests Include merged pull requests.
  * @param {boolean} variables.includeDiscussions Include discussions.
  * @param {boolean} variables.includeDiscussionsAnswers Include discussions answers.
@@ -113,6 +114,7 @@ const fetcher = (variables, token) => {
  */
 const statsFetcher = async ({
   username,
+  includeCommitContributions,
   includeMergedPullRequests,
   includeDiscussions,
   includeDiscussionsAnswers,
@@ -126,6 +128,7 @@ const statsFetcher = async ({
       login: username,
       first: 100,
       after: endCursor,
+      includeCommitContributions,
       includeMergedPullRequests,
       includeDiscussions,
       includeDiscussionsAnswers,
@@ -171,6 +174,7 @@ const fetchTotalCommits = (variables, token) => {
   return axios({
     method: "get",
     url: `https://api.github.com/search/commits?q=author:${variables.login}`,
+    params: { per_page: 1 },
     headers: {
       "Content-Type": "application/json",
       Accept: "application/vnd.github.cloak-preview",
@@ -252,13 +256,17 @@ const fetchStats = async (
     rank: { level: "C", percentile: 100 },
   };
 
-  let res = await statsFetcher({
-    username,
-    includeMergedPullRequests: include_merged_pull_requests,
-    includeDiscussions: include_discussions,
-    includeDiscussionsAnswers: include_discussions_answers,
-    startTime: commits_year ? `${commits_year}-01-01T00:00:00Z` : undefined,
-  });
+  const [res, allCommits] = await Promise.all([
+    statsFetcher({
+      username,
+      includeCommitContributions: !include_all_commits,
+      includeMergedPullRequests: include_merged_pull_requests,
+      includeDiscussions: include_discussions,
+      includeDiscussionsAnswers: include_discussions_answers,
+      startTime: commits_year ? `${commits_year}-01-01T00:00:00Z` : undefined,
+    }),
+    include_all_commits ? totalCommitsFetcher(username) : undefined,
+  ]);
 
   // Catch GraphQL errors.
   if (res.data.errors) {
@@ -285,12 +293,7 @@ const fetchStats = async (
 
   stats.name = user.name || user.login;
 
-  // if include_all_commits, fetch all commits using the REST API.
-  if (include_all_commits) {
-    stats.totalCommits = await totalCommitsFetcher(username);
-  } else {
-    stats.totalCommits = user.commits.totalCommitContributions;
-  }
+  stats.totalCommits = allCommits ?? user.commits.totalCommitContributions;
 
   stats.totalPRs = user.pullRequests.totalCount;
   if (include_merged_pull_requests) {

@@ -201,12 +201,17 @@ describe("Test fetchStats", () => {
     );
   });
 
-  it("should fetch total commits", async () => {
+  it("should fetch all-time commits in parallel without querying the calendar count", async () => {
     mock
       .onGet("https://api.github.com/search/commits?q=author:anuraghazra")
       .reply(200, { total_count: 1000 });
 
-    let stats = await fetchStats("anuraghazra", true);
+    const pending = fetchStats("anuraghazra", true);
+    expect(mock.history.get).toHaveLength(1);
+    const stats = await pending;
+    expect(JSON.parse(mock.history.post[0].data).variables).toMatchObject({
+      includeCommitContributions: false,
+    });
     const rank = calculateRank({
       all_commits: true,
       commits: 1000,
