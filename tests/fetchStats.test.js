@@ -107,6 +107,32 @@ beforeEach(() => {
   process.env.FETCH_MULTI_PAGE_STARS = "false"; // Set to `false` to fetch only one page of stars.
   mock.onPost("https://api.github.com/graphql").reply((cfg) => {
     let req = JSON.parse(cfg.data);
+    if (req.query.includes("query userReviews")) {
+      return [
+        200,
+        { data: { user: { reviews: data_stats.data.user.reviews } } },
+      ];
+    }
+    if (req.query.includes("query userContributedRepos")) {
+      return [
+        200,
+        {
+          data: {
+            user: {
+              repositoriesContributedTo:
+                data_stats.data.user.repositoriesContributedTo,
+            },
+          },
+        },
+      ];
+    }
+    if (req.variables.includeContributionSummary === false) {
+      const summary = { ...data_stats.data.user };
+      delete summary.commits;
+      delete summary.reviews;
+      delete summary.repositoriesContributedTo;
+      return [200, { data: { user: summary } }];
+    }
 
     if (
       req.variables &&
@@ -210,8 +236,9 @@ describe("Test fetchStats", () => {
     expect(mock.history.get).toHaveLength(1);
     const stats = await pending;
     expect(JSON.parse(mock.history.post[0].data).variables).toMatchObject({
-      includeCommitContributions: false,
+      includeContributionSummary: false,
     });
+    expect(mock.history.post).toHaveLength(3);
     const rank = calculateRank({
       all_commits: true,
       commits: 1000,
@@ -237,6 +264,15 @@ describe("Test fetchStats", () => {
       totalDiscussionsAnswered: 0,
       rank,
     });
+  });
+
+  it("should handle an upstream timeout without a GraphQL response body", async () => {
+    mock.reset();
+    mock.onPost("https://api.github.com/graphql").reply(504, {});
+
+    await expect(fetchStats("anuraghazra")).rejects.toThrow(
+      "Could not fetch stats from the GitHub GraphQL API.",
+    );
   });
 
   it("should throw specific error when include_all_commits true and invalid username", async () => {

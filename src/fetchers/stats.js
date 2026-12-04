@@ -39,17 +39,17 @@ const GRAPHQL_REPOS_QUERY = `
 `;
 
 const GRAPHQL_STATS_QUERY = `
-  query userInfo($login: String!, $after: String, $includeCommitContributions: Boolean!, $includeMergedPullRequests: Boolean!, $includeDiscussions: Boolean!, $includeDiscussionsAnswers: Boolean!, $startTime: DateTime = null) {
+  query userInfo($login: String!, $after: String, $includeContributionSummary: Boolean!, $includeMergedPullRequests: Boolean!, $includeDiscussions: Boolean!, $includeDiscussionsAnswers: Boolean!, $startTime: DateTime = null) {
     user(login: $login) {
       name
       login
-      commits: contributionsCollection (from: $startTime) @include(if: $includeCommitContributions) {
+      commits: contributionsCollection (from: $startTime) @include(if: $includeContributionSummary) {
         totalCommitContributions,
       }
-      reviews: contributionsCollection {
+      reviews: contributionsCollection @include(if: $includeContributionSummary) {
         totalPullRequestReviewContributions
       }
-      repositoriesContributedTo(first: 1, contributionTypes: [COMMIT, ISSUE, PULL_REQUEST, REPOSITORY]) {
+      repositoriesContributedTo(first: 1, contributionTypes: [COMMIT, ISSUE, PULL_REQUEST, REPOSITORY]) @include(if: $includeContributionSummary) {
         totalCount
       }
       pullRequests(first: 1) {
@@ -78,18 +78,38 @@ const GRAPHQL_STATS_QUERY = `
   }
 `;
 
+const GRAPHQL_REVIEWS_QUERY = `
+  query userReviews($login: String!) {
+    user(login: $login) {
+      reviews: contributionsCollection { totalPullRequestReviewContributions }
+    }
+  }
+`;
+
+const GRAPHQL_CONTRIBUTED_REPOS_QUERY = `
+  query userContributedRepos($login: String!) {
+    user(login: $login) {
+      repositoriesContributedTo(first: 1, contributionTypes: [COMMIT, ISSUE, PULL_REQUEST, REPOSITORY]) {
+        totalCount
+      }
+    }
+  }
+`;
+
 /**
  * Stats fetcher object.
  *
- * @param {object & { after: string | null }} variables Fetcher variables.
+ * @param {object & { query?: string, after?: string | null }} params Fetcher variables and optional query override.
  * @param {string} token GitHub token.
  * @returns {Promise<import('axios').AxiosResponse>} Axios response.
  */
-const fetcher = (variables, token) => {
-  const query = variables.after ? GRAPHQL_REPOS_QUERY : GRAPHQL_STATS_QUERY;
+const fetcher = ({ query, ...variables }, token) => {
+  const defaultQuery = variables.after
+    ? GRAPHQL_REPOS_QUERY
+    : GRAPHQL_STATS_QUERY;
   return request(
     {
-      query,
+      query: query ?? defaultQuery,
       variables,
     },
     {
@@ -103,7 +123,7 @@ const fetcher = (variables, token) => {
  *
  * @param {object} variables Fetcher variables.
  * @param {string} variables.username GitHub username.
- * @param {boolean} variables.includeCommitContributions Include the calendar commit count.
+ * @param {boolean} variables.includeContributionSummary Include calendar stats in the main query.
  * @param {boolean} variables.includeMergedPullRequests Include merged pull requests.
  * @param {boolean} variables.includeDiscussions Include discussions.
  * @param {boolean} variables.includeDiscussionsAnswers Include discussions answers.
@@ -114,7 +134,7 @@ const fetcher = (variables, token) => {
  */
 const statsFetcher = async ({
   username,
-  includeCommitContributions,
+  includeContributionSummary,
   includeMergedPullRequests,
   includeDiscussions,
   includeDiscussionsAnswers,
@@ -128,14 +148,14 @@ const statsFetcher = async ({
       login: username,
       first: 100,
       after: endCursor,
-      includeCommitContributions,
+      includeContributionSummary,
       includeMergedPullRequests,
       includeDiscussions,
       includeDiscussionsAnswers,
       startTime,
     };
     let res = await retryer(fetcher, variables);
-    if (res.data.errors) {
+    if (res.data?.errors || !res.data?.data?.user) {
       return res;
     }
 
@@ -193,11 +213,6 @@ const fetchTotalCommits = (variables, token) => {
  * #92#issuecomment-661026467 and #211 for more information.
  */
 const totalCommitsFetcher = async (username) => {
-  if (!githubUsernameRegex.test(username)) {
-    logger.log("Invalid username provided.");
-    throw new Error("Invalid username provided.");
-  }
-
   let res;
   try {
     res = await retryer(fetchTotalCommits, { login: username });
@@ -215,6 +230,37 @@ const totalCommitsFetcher = async (username) => {
   }
   return totalCount;
 };
+
+/**
+ * Check GitHub's response before extracting profile data.
+ * @param {import("axios").AxiosResponse} res GraphQL response.
+ * @returns {object} Requested user fields.
+ */
+function readUser(res) {
+  const error = res.data?.errors?.[0];
+  if (error) {
+    logger.error(res.data.errors);
+    if (error.type === "NOT_FOUND") {
+      throw new CustomError(
+        error.message || "Could not fetch user.",
+        CustomError.USER_NOT_FOUND,
+      );
+    }
+    if (error.message) {
+      throw new CustomError(
+        wrapTextMultiline(error.message, 90, 1)[0],
+        res.statusText,
+      );
+    }
+  }
+  if (res.data?.errors || !res.data?.data?.user) {
+    throw new CustomError(
+      "Could not fetch stats from the GitHub GraphQL API.",
+      CustomError.GRAPHQL_ERROR,
+    );
+  }
+  return res.data.data.user;
+}
 
 /**
  * Fetch stats for a given username.
@@ -256,40 +302,36 @@ const fetchStats = async (
     rank: { level: "C", percentile: 100 },
   };
 
-  const [res, allCommits] = await Promise.all([
+  if (include_all_commits && !githubUsernameRegex.test(username)) {
+    throw new Error("Invalid username provided.");
+  }
+
+  // The combined contribution query can exceed GitHub's own time limit on busy profiles.
+  const [res, allCommits, reviews, contributedRepos] = await Promise.all([
     statsFetcher({
       username,
-      includeCommitContributions: !include_all_commits,
+      includeContributionSummary: !include_all_commits,
       includeMergedPullRequests: include_merged_pull_requests,
       includeDiscussions: include_discussions,
       includeDiscussionsAnswers: include_discussions_answers,
       startTime: commits_year ? `${commits_year}-01-01T00:00:00Z` : undefined,
     }),
     include_all_commits ? totalCommitsFetcher(username) : undefined,
+    include_all_commits
+      ? retryer(fetcher, {
+          login: username,
+          query: GRAPHQL_REVIEWS_QUERY,
+        }).then(readUser)
+      : undefined,
+    include_all_commits
+      ? retryer(fetcher, {
+          login: username,
+          query: GRAPHQL_CONTRIBUTED_REPOS_QUERY,
+        }).then(readUser)
+      : undefined,
   ]);
 
-  // Catch GraphQL errors.
-  if (res.data.errors) {
-    logger.error(res.data.errors);
-    if (res.data.errors[0].type === "NOT_FOUND") {
-      throw new CustomError(
-        res.data.errors[0].message || "Could not fetch user.",
-        CustomError.USER_NOT_FOUND,
-      );
-    }
-    if (res.data.errors[0].message) {
-      throw new CustomError(
-        wrapTextMultiline(res.data.errors[0].message, 90, 1)[0],
-        res.statusText,
-      );
-    }
-    throw new CustomError(
-      "Something went wrong while trying to retrieve the stats data using the GraphQL API.",
-      CustomError.GRAPHQL_ERROR,
-    );
-  }
-
-  const user = res.data.data.user;
+  const user = readUser(res);
 
   stats.name = user.name || user.login;
 
@@ -302,7 +344,9 @@ const fetchStats = async (
       (user.mergedPullRequests.totalCount / user.pullRequests.totalCount) *
         100 || 0;
   }
-  stats.totalReviews = user.reviews.totalPullRequestReviewContributions;
+  stats.totalReviews = (
+    reviews ?? user
+  ).reviews.totalPullRequestReviewContributions;
   stats.totalIssues = user.openIssues.totalCount + user.closedIssues.totalCount;
   if (include_discussions) {
     stats.totalDiscussionsStarted = user.repositoryDiscussions.totalCount;
@@ -311,7 +355,9 @@ const fetchStats = async (
     stats.totalDiscussionsAnswered =
       user.repositoryDiscussionComments.totalCount;
   }
-  stats.contributedTo = user.repositoriesContributedTo.totalCount;
+  stats.contributedTo = (
+    contributedRepos ?? user
+  ).repositoriesContributedTo.totalCount;
 
   // Retrieve stars while filtering out repositories to be hidden.
   const allExcludedRepos = [...exclude_repo, ...excludeRepositories];
