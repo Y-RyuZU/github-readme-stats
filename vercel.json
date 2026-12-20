@@ -1,5 +1,9 @@
 {
   "functions": {
+    "api/activity.js": {
+      "memory": 128,
+      "maxDuration": 30
+    },
     "api/index.js": {
       "memory": 128,
       "maxDuration": 30

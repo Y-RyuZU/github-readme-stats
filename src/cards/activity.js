@@ -2,6 +2,7 @@ import Card from "../common/Card.js";
 import { getCardColors } from "../common/color.js";
 import themes from "../../themes/index.js";
 import data from "./activity-data.js";
+import fallback from "./profile-fallback.js";
 
 const DAY = 86400000;
 const WIDTH = 450;
@@ -89,12 +90,13 @@ function bars({ values, labels, quantity, durations = [], details = [] }) {
  * Group contribution counts into calendar buckets.
  * @param {string} start First displayed date.
  * @param {string} unit Calendar grouping.
+ * @param {object} calendar Dated contribution counts.
  * @returns {object} Timeline axis and bar data.
  */
-function timeline(start, unit) {
+function timeline(start, unit, calendar) {
   const groups = [];
-  const origin = Date.parse(data.start);
-  for (const [i, count] of data.contributions.entries()) {
+  const origin = Date.parse(calendar.start);
+  for (const [i, count] of calendar.contributions.entries()) {
     const instant = new Date(origin + i * DAY);
     const date = instant.toISOString().slice(0, 10);
     if (date < start) {
@@ -125,7 +127,7 @@ function timeline(start, unit) {
     values: groups.map((group) => group.count),
     labels: groups.map((group, i) =>
       ticks.has(i)
-        ? (i === last ? group.last : group.first).slice(5).replace("-", "/")
+        ? (i === last ? group.last : group.first).replaceAll("-", "/")
         : "",
     ),
     durations: groups.map((group) => group.days),
@@ -143,9 +145,10 @@ function timeline(start, unit) {
  * @param {string} start First displayed date.
  * @param {string} unit Calendar grouping.
  * @param {string} measure Commit days or commit counts.
+ * @param {object} calendar Dated contribution counts.
  * @returns {string} SVG activity card.
  */
-function activityCard(chart, theme, start, unit, measure) {
+function activityCard(chart, theme, start, unit, measure, calendar) {
   const title = TITLES[chart];
   const colors = getCardColors({ theme });
   const card = new Card({
@@ -161,13 +164,17 @@ function activityCard(chart, theme, start, unit, measure) {
     .chart-grid { stroke: ${colors.textColor}; stroke-opacity: 0.25; }
   `);
 
-  const dates = " from " + start + " to " + data.end;
+  const dates =
+    " from " +
+    start +
+    " to " +
+    (chart === "timeline" ? calendar.end : data.end);
   if (chart === "timeline") {
     card.setAccessibilityLabel({
       title,
       desc: "Contribution counts by " + UNITS[unit].toLowerCase() + dates,
     });
-    return card.render(bars(timeline(start, unit)));
+    return card.render(bars(timeline(start, unit, calendar)));
   }
 
   const months = Object.entries(data.rhythm)
@@ -203,22 +210,28 @@ const select = (name, title, options, selected) =>
 /**
  * Serve the activity cards and keep the existing standalone route available.
  * @param {object} query URL query parameters.
+ * @param {object} [calendar] Most recent calendar snapshot.
  * @returns {object} Response media type and body.
  */
-export function renderActivity(query = {}) {
+export function renderActivity(query = {}, calendar = fallback.timeline) {
   const period = choice(PERIODS, query.period, "12");
   const unit = choice(UNITS, query.unit, "week");
   const measure = choice(MEASURES, query.measure, "Days");
   const theme = choice(themes, query.theme, "dark");
   const chart = choice(TITLES, query.chart, "timeline");
-  const first = new Date(data.end + "T00:00:00Z");
+  const first = new Date(
+    (chart === "timeline" ? calendar.end : data.end) + "T00:00:00Z",
+  );
   first.setUTCDate(1);
   first.setUTCMonth(first.getUTCMonth() - Number(period) + 1);
-  const start = first.toISOString().slice(0, 10);
+  const start =
+    chart === "timeline" && period === "12"
+      ? calendar.start
+      : first.toISOString().slice(0, 10);
   if (query.format === "svg" || query.chart !== undefined) {
     return {
       type: "image/svg+xml",
-      content: activityCard(chart, theme, start, unit, measure),
+      content: activityCard(chart, theme, start, unit, measure, calendar),
     };
   }
   const images = Object.entries(TITLES)
