@@ -6,6 +6,8 @@ import { renderStatsCard } from "./cards/stats.js";
 import { renderTopLanguages } from "./cards/top-languages.js";
 import { request } from "./common/http.js";
 import { retryer } from "./common/retryer.js";
+import { refreshHours } from "./fetchers/profile-hours.js";
+import hours from "./cards/activity-data.js";
 
 const login = "Y-RyuZU";
 const day = 86400000;
@@ -52,6 +54,7 @@ async function calendar() {
 }
 
 const refresh = {
+  hours: refreshHours,
   timeline: calendar,
   stats: async () =>
     renderStatsCard(await fetchStats(login, true), {
@@ -75,20 +78,30 @@ const refresh = {
 
 /**
  * Serve the previous success immediately, including on a cold deployment.
- * @param {"stats"|"languages"|"timeline"} key Fixed public profile card.
+ * @param {"stats"|"languages"|"timeline"|"hours"} key Fixed public profile card.
+ * @param {boolean} [scheduled] Wait for any due refresh before returning.
  * @returns {Promise<object>} Snapshot and its source.
  */
-export async function profileSnapshot(key) {
+export async function profileSnapshot(key, scheduled = false) {
   const cache = getCache({ namespace: "profile-v1" });
   const saved = await cache.get(key).catch(() => null);
-  if (!saved || Date.now() - saved.updated >= 6 * 3600000) {
-    waitUntil(
-      refresh[key]()
-        .then((value) =>
-          cache.set(key, { value, updated: Date.now() }, { ttl: 30 * 86400 }),
-        )
-        .catch(() => console.warn("Profile refresh failed", key)),
-    );
+  const current = saved ?? {
+    value: key === "hours" ? hours : fallback[key],
+    updated: null,
+  };
+  const now = Date.now();
+  const newDay =
+    saved && date(saved.updated + 9 * 3600000) !== date(now + 9 * 3600000);
+  if (!saved || now - saved.updated >= 6 * 3600000 || newDay) {
+    const update = refresh[key](current.value).then(async (value) => {
+      const snapshot = { value, updated: now };
+      await cache.set(key, snapshot, { ttl: 30 * 86400 });
+      return snapshot;
+    });
+    if (scheduled) {
+      return update;
+    }
+    waitUntil(update.catch(() => console.warn("Profile refresh failed", key)));
   }
-  return saved ?? { value: fallback[key], updated: null };
+  return current;
 }

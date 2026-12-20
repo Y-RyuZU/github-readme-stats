@@ -164,11 +164,7 @@ function activityCard(chart, theme, start, unit, measure, calendar) {
     .chart-grid { stroke: ${colors.textColor}; stroke-opacity: 0.25; }
   `);
 
-  const dates =
-    " from " +
-    start +
-    " to " +
-    (chart === "timeline" ? calendar.end : data.end);
+  const dates = " from " + start + " to " + calendar.end;
   if (chart === "timeline") {
     card.setAccessibilityLabel({
       title,
@@ -177,7 +173,7 @@ function activityCard(chart, theme, start, unit, measure, calendar) {
     return card.render(bars(timeline(start, unit, calendar)));
   }
 
-  const months = Object.entries(data.rhythm)
+  const months = Object.entries(calendar.rhythm)
     .filter(([month]) => month >= start.slice(0, 7))
     .map(([, counts]) => counts);
   const isWeekday = chart === "weekday";
@@ -213,15 +209,14 @@ const select = (name, title, options, selected) =>
  * @param {object} [calendar] Most recent calendar snapshot.
  * @returns {object} Response media type and body.
  */
-export function renderActivity(query = {}, calendar = fallback.timeline) {
+export function renderActivity(query = {}, calendar) {
   const period = choice(PERIODS, query.period, "12");
   const unit = choice(UNITS, query.unit, "week");
   const measure = choice(MEASURES, query.measure, "Days");
   const theme = choice(themes, query.theme, "dark");
   const chart = choice(TITLES, query.chart, "timeline");
-  const first = new Date(
-    (chart === "timeline" ? calendar.end : data.end) + "T00:00:00Z",
-  );
+  calendar ??= chart === "timeline" ? fallback.timeline : data;
+  const first = new Date(calendar.end + "T00:00:00Z");
   first.setUTCDate(1);
   first.setUTCMonth(first.getUTCMonth() - Number(period) + 1);
   const start =

@@ -1,8 +1,12 @@
 {
+  "crons": [{ "path": "/api/refresh", "schedule": "15 16 * * *" }],
   "functions": {
+    "api/refresh.js": {
+      "maxDuration": 60
+    },
     "api/activity.js": {
       "memory": 128,
-      "maxDuration": 30
+      "maxDuration": 60
     },
     "api/index.js": {
       "memory": 128,

@@ -9,9 +9,10 @@ import { profileSnapshot } from "../src/profile-snapshot.js";
 export default async function activity(req, res) {
   const { profile, chart } = req.query;
   const isSummary = profile === "stats" || profile === "languages";
+  const key = chart === "hour" || chart === "weekday" ? "hours" : "timeline";
   const snapshot =
-    isSummary || chart === "timeline"
-      ? await profileSnapshot(isSummary ? profile : "timeline")
+    isSummary || chart !== undefined || req.query.format === "svg"
+      ? await profileSnapshot(isSummary ? profile : key)
       : undefined;
   if (snapshot) {
     res.setHeader("X-Profile-Source", snapshot.updated ? "runtime" : "bundled");

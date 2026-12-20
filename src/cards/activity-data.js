@@ -1,14 +1,8 @@
-// Public contribution counts and monthly commit aggregates.
+// Monthly activity aggregates for cold starts.
 export default {
-  start: "2025-12-01",
-  end: "2026-11-30",
+  start: "2026-01-01",
+  end: "2026-12-19",
   rhythm: {
-    "2025-12": {
-      weekdayDays: [1, 3, 3, 2, 2, 3, 1],
-      weekdayCommits: [21, 73, 41, 8, 18, 30, 1],
-      hourDays: [0, 0, 0, 2, 3, 7, 5, 5, 4, 2, 3, 1],
-      hourCommits: [0, 0, 0, 41, 28, 25, 26, 21, 11, 16, 23, 1],
-    },
     "2026-01": {
       weekdayDays: [4, 3, 2, 4, 3, 3, 2],
       weekdayCommits: [61, 68, 54, 89, 12, 85, 53],
@@ -74,6 +68,12 @@ export default {
       weekdayCommits: [426, 345, 388, 599, 351, 589, 560],
       hourDays: [25, 23, 24, 20, 23, 25, 26, 26, 23, 24, 25, 26],
       hourCommits: [255, 226, 229, 185, 185, 306, 371, 353, 268, 321, 283, 276],
+    },
+    "2026-12": {
+      weekdayDays: [1, 2, 1, 2, 2, 2, 2],
+      weekdayCommits: [304, 88, 1, 33, 22, 111, 278],
+      hourDays: [6, 4, 7, 7, 6, 8, 8, 7, 8, 8, 6, 5],
+      hourCommits: [63, 87, 59, 70, 44, 64, 86, 84, 74, 70, 79, 57],
     },
   },
 };
